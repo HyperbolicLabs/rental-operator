@@ -4,7 +4,7 @@ go 1.27.4
 
 require (
 	github.com/HyperbolicLabs/hyperbolic-go v0.2.0
-	github.com/onsi/ginkgo/v2 v2.34.0
+	github.com/onsi/ginkgo/v2 v2.35.0
 	github.com/onsi/gomega v1.44.0
 	github.com/prometheus/client_golang v1.25.0
 	golang.org/x/sync v0.25.0
