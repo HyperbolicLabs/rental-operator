@@ -18,6 +18,7 @@ package account
 
 import (
 	"context"
+	"strconv"
 	"sync"
 	"time"
 
@@ -64,7 +65,9 @@ func NewRentalCache(c clock.PassiveClock) *RentalCache {
 }
 
 // List returns the account's active rentals, from the cache if fresh.
-// Concurrent callers for the same account share one fetch.
+// Concurrent callers for the same account share one fetch, unless an
+// invalidation separates them: a caller never joins a fetch that started
+// before the last invalidation.
 func (c *RentalCache) List(ctx context.Context, hc *hyperbolic.Client, key Key) ([]hyperbolic.RentalWithStatus, error) {
 	c.mu.Lock()
 	e, ok := c.entries[key]
@@ -74,7 +77,8 @@ func (c *RentalCache) List(ctx context.Context, hc *hyperbolic.Client, key Key) 
 		return e.rentals, nil
 	}
 
-	v, err, _ := c.group.Do(string(key), func() (any, error) {
+	// Fetches are shared per account and generation. Key holds no NUL.
+	v, err, _ := c.group.Do(string(key)+"\x00"+strconv.FormatUint(gen, 10), func() (any, error) {
 		rentals, err := ListRentals(ctx, hc)
 		if err != nil {
 			return nil, err

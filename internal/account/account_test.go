@@ -82,6 +82,56 @@ func TestRentalCacheDropsAListFetchedAcrossAnInvalidation(t *testing.T) {
 	}
 }
 
+func TestRentalCacheDoesNotShareAFetchAcrossAnInvalidation(t *testing.T) {
+	srv := hyperbolictest.NewServer(t)
+	hc := srv.Client(t, hyperbolic.WithRetryPolicy(hyperbolic.NoRetries()))
+	cache := NewRentalCache(clocktesting.NewFakePassiveClock(time.Now()))
+	key := KeyFor(srv.URL, srv.APIKey)
+	ctx := context.Background()
+	lists := func() int { return srv.Requests(http.MethodGet, hyperbolictest.PathActiveRentals) }
+	// AfterCommit reads the list first and answers it late, so the slow
+	// fetch carries the list as it was before the create below.
+	srv.InjectFault(hyperbolictest.Fault{Method: http.MethodGet, Path: hyperbolictest.PathActiveRentals, AfterCommit: true, Delay: 300 * time.Millisecond})
+
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		if _, err := cache.List(ctx, hc, key); err != nil {
+			t.Error(err)
+		}
+	}()
+	for lists() == 0 { // wait until the slow fetch is in flight
+		time.Sleep(time.Millisecond)
+	}
+	time.Sleep(50 * time.Millisecond) // let the fake read its list before the create
+	id := rent(t, hc, "late")
+	cache.Invalidate(key)
+
+	got, err := cache.List(ctx, hc, key) // starts after the invalidation, while the slow fetch is still out
+	if err != nil {
+		t.Fatal(err)
+	}
+	wg.Wait()
+	found := false
+	for _, r := range got {
+		found = found || r.RentalID == id
+	}
+	if !found {
+		t.Fatalf("a list started after the invalidation missed the new rental: it joined the fetch started before it")
+	}
+	if n := lists(); n != 2 {
+		t.Fatalf("listed %d times, want 2: one fetch before the invalidation and one after", n)
+	}
+
+	if _, err := cache.List(ctx, hc, key); err != nil {
+		t.Fatal(err)
+	}
+	if n := lists(); n != 2 {
+		t.Fatalf("listed %d times, want 2: the fetch after the invalidation was not cached", n)
+	}
+}
+
 func TestRentalOptionsCacheSharesFetchesAndKeepsTheLastGoodOptions(t *testing.T) {
 	srv := hyperbolictest.NewServer(t)
 	hc := srv.Client(t, hyperbolic.WithRetryPolicy(hyperbolic.NoRetries()))
