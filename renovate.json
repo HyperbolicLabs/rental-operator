@@ -6,12 +6,35 @@
     ":semanticCommitTypeAll(chore)"
   ],
   "postUpdateOptions": ["gomodTidy"],
+  "platformAutomerge": false,
   "labels": ["dependencies"],
   "packageRules": [
     {
       "description": "The Kubernetes libraries and controller-runtime move together.",
       "matchPackageNames": ["k8s.io/**", "sigs.k8s.io/controller-runtime"],
       "groupName": "kubernetes"
+    },
+    {
+      "description": "Two managers read the same golangci-lint pins. One group keeps them in one pull request.",
+      "matchPackageNames": ["golangci/golangci-lint", "github.com/golangci/golangci-lint/v2"],
+      "groupName": "golangci-lint"
+    },
+    {
+      "description": "Two managers read the same Helm pins. One group keeps them in one pull request.",
+      "matchPackageNames": ["helm", "helm/helm"],
+      "groupName": "helm"
+    },
+    {
+      "description": "Renovate merges non-major updates itself once CI passes and the release is three days old. Major updates wait for review.",
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin", "pinDigest"],
+      "automerge": true,
+      "minimumReleaseAge": "3 days"
+    },
+    {
+      "description": "Below v1 a minor release of the SDK may break its API, so it waits for review.",
+      "matchPackageNames": ["github.com/HyperbolicLabs/hyperbolic-go"],
+      "matchUpdateTypes": ["minor"],
+      "automerge": false
     }
   ],
   "customManagers": [
