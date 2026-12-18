@@ -52,10 +52,10 @@ var _ = Describe("SSHKey", func() {
 		Expect(k8sClient.Get(ctx, name, key)).To(Succeed())
 		return key
 	}
-	// onAccount reports whether the fake holds the test key named seed.
-	onAccount := func(seed string) bool {
+	// aliceOnAccount reports whether the fake holds alice's test key.
+	aliceOnAccount := func() bool {
 		for _, k := range acct.api.SSHKeys() {
-			if account.SameSSHKey(k.PublicKey, testPublicKey(seed)) {
+			if account.SameSSHKey(k.PublicKey, testPublicKey("alice")) {
 				return true
 			}
 		}
@@ -80,7 +80,7 @@ var _ = Describe("SSHKey", func() {
 
 		Expect(k8sClient.Delete(ctx, key)).To(Succeed())
 		reconcileOnce(ctx, r, name)
-		Expect(onAccount("alice")).To(BeFalse())
+		Expect(aliceOnAccount()).To(BeFalse())
 		Expect(apierrors.IsNotFound(k8sClient.Get(ctx, name, key))).To(BeTrue())
 	})
 
@@ -96,7 +96,7 @@ var _ = Describe("SSHKey", func() {
 		Expect(k8sClient.Delete(ctx, key)).To(Succeed())
 		reconcileOnce(ctx, r, name)
 		Expect(apierrors.IsNotFound(k8sClient.Get(ctx, name, key))).To(BeTrue())
-		Expect(onAccount("alice")).To(BeTrue())
+		Expect(aliceOnAccount()).To(BeTrue())
 	})
 
 	It("leaves the key saved with deletionPolicy Orphan", func() {
@@ -107,7 +107,7 @@ var _ = Describe("SSHKey", func() {
 		Expect(k8sClient.Delete(ctx, key)).To(Succeed())
 		reconcileOnce(ctx, r, name)
 		Expect(apierrors.IsNotFound(k8sClient.Get(ctx, name, key))).To(BeTrue())
-		Expect(onAccount("alice")).To(BeTrue())
+		Expect(aliceOnAccount()).To(BeTrue())
 	})
 
 	It("counts a key saved by a request whose outcome was unknown as its own", func() {
@@ -129,7 +129,7 @@ var _ = Describe("SSHKey", func() {
 
 		Expect(k8sClient.Delete(ctx, key)).To(Succeed())
 		reconcileOnce(ctx, r, name)
-		Expect(onAccount("alice")).To(BeFalse())
+		Expect(aliceOnAccount()).To(BeFalse())
 	})
 
 	It("saves the key again after it is deleted outside the operator", func() {
@@ -143,7 +143,7 @@ var _ = Describe("SSHKey", func() {
 		Expect(key.Status.ID).NotTo(BeZero())
 		Expect(key.Status.ID).NotTo(Equal(id))
 		Expect(key.Annotations).To(HaveKeyWithValue(hypv1alpha1.AnnotationSSHKeyID, strconv.FormatInt(key.Status.ID, 10)))
-		Expect(onAccount("alice")).To(BeTrue())
+		Expect(aliceOnAccount()).To(BeTrue())
 	})
 
 	It("waits to delete a key while a live rental uses it", func() {
@@ -160,12 +160,12 @@ var _ = Describe("SSHKey", func() {
 		ready := conditionOf(key.Status.Conditions, hypv1alpha1.ConditionReady)
 		Expect(ready.Reason).To(Equal(hypv1alpha1.ReasonKeyInUse))
 		Expect(ready.Message).To(ContainSubstring("sshKeyRefs"))
-		Expect(onAccount("alice")).To(BeTrue())
+		Expect(aliceOnAccount()).To(BeTrue())
 
 		acct.api.TerminateExternally(rental.RentalID)
 		reconcileOnce(ctx, r, name)
 		Expect(apierrors.IsNotFound(k8sClient.Get(ctx, name, key))).To(BeTrue())
-		Expect(onAccount("alice")).To(BeFalse())
+		Expect(aliceOnAccount()).To(BeFalse())
 	})
 
 	It("reports the live API's 409 for a key in use as KeyInUse", func() {
@@ -182,7 +182,7 @@ var _ = Describe("SSHKey", func() {
 		By("deleting it once the API allows")
 		reconcileOnce(ctx, r, name)
 		Expect(apierrors.IsNotFound(k8sClient.Get(ctx, name, &hypv1alpha1.SSHKey{}))).To(BeTrue())
-		Expect(onAccount("alice")).To(BeFalse())
+		Expect(aliceOnAccount()).To(BeFalse())
 	})
 
 	It("reports a key the API refuses to save", func() {
@@ -211,12 +211,12 @@ var _ = Describe("SSHKey", func() {
 		reconcileOnce(ctx, forgetful, name)
 		key := get(name)
 		Expect(conditionOf(key.Status.Conditions, hypv1alpha1.ConditionSynced).Reason).To(Equal(hypv1alpha1.ReasonCredentialError))
-		Expect(onAccount("alice")).To(BeTrue())
+		Expect(aliceOnAccount()).To(BeTrue())
 
 		By("deleting it with the remembered key")
 		reconcileOnce(ctx, r, name)
 		Expect(apierrors.IsNotFound(k8sClient.Get(ctx, name, key))).To(BeTrue())
-		Expect(onAccount("alice")).To(BeFalse())
+		Expect(aliceOnAccount()).To(BeFalse())
 	})
 
 	DescribeTable("rejects an invalid publicKey",
