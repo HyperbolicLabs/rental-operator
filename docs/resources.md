@@ -16,7 +16,7 @@ Every kind is in the `hyperbolic` category, so `kubectl get hyperbolic -A` lists
 | `spec.credentials.source` | string | Where the API key comes from. Only `Secret` (the default) today. |
 | `spec.credentials.secretRef.name` | string (required) | Secret in this namespace holding the API key. It must be labeled `compute.hyperbolic.ai/credentials=true`. Otherwise the ProviderConfig reports `SecretNotLabeled` with the command to fix it. |
 | `spec.credentials.secretRef.key` | string | Key within the Secret. Default `api-key`. |
-| `spec.endpoint` | string | API base URL. Default `https://api.hyperbolic.ai`. Must be `https`. Plain `http` is accepted only for `localhost`, `127.0.0.1` or `::1` test servers. |
+| `spec.endpoint` | string | API base URL. Default `https://api.hyperbolic.ai`. Must be `https`. Plain `http` is accepted only for `localhost`, `127.0.0.1` or `::1` test servers. Any host other than Hyperbolic's own API has to be [allowed at install time](install.md#custom-api-endpoints). |
 | `status.balanceCents` / `status.maxOverdraftCents` | int | Account balance and overdraft allowance (cents) at last check. |
 | `status.activeRentals` / `status.costCentsPerHour` | int | Rentals active on the account and their combined hourly cost (cents), including rentals started outside this cluster, from Hyperbolic's active rental summary. |
 | `status.lastChecked` | time | When the key, balance and summary were last read. They are read every 10 minutes and when a GPURental using the config is created or ends. |
@@ -159,6 +159,7 @@ kubectl describe gpurental train-run-42
 | `SSHKeyNotReady` | An SSHKey in `sshKeyRefs` does not exist, is not saved yet, is being deleted or is saved with another config. A rental not created yet waits. On a running rental it is reported on `Synced` and the keys stay as they are. |
 | `NamespaceNotAllowed` | The ClusterProviderConfig's `allowedNamespaces` doesn't match this namespace. |
 | `CredentialError` | The Secret/key is missing or invalid. |
+| `EndpointNotAllowed` | The config's `spec.endpoint` is not a host the operator sends API keys to, so nothing was sent. Remove `endpoint` to use Hyperbolic's API, or [allow the host](install.md#custom-api-endpoints). |
 | `APIError` | The Hyperbolic API failed (5xx, timeout, rate limit). Retried every 30s. |
 | `CreateOutcomeUnknown` | A create may have succeeded, but several active rentals carry this object's label, so the operator can't tell which is its own. It creates nothing more. Terminate the extras in the dashboard and it adopts the one left. |
 | `Saved` | SSHKey: the operator saved the key. Deleting the SSHKey deletes it, unless `deletionPolicy` is `Orphan`. |

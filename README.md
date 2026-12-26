@@ -208,7 +208,7 @@ helm install rental-operator \
 
 ## Security
 
-Your API key stays in a `Secret` you control. The operator caches only Secrets labeled `compute.hyperbolic.ai/credentials=true`, sends the key only to the configured Hyperbolic endpoint over HTTPS, and never logs it or writes it to status. Outside the cluster it only calls the configured Hyperbolic endpoint, and its blast radius is exactly what your API key can already do. See [Credentials](docs/architecture.md#credentials) and, for least privilege, the [namespaced install](docs/install.md#namespaced-install).
+Your API key stays in a `Secret` you control. The operator caches only Secrets labeled `compute.hyperbolic.ai/credentials=true`, sends the key over HTTPS only to Hyperbolic's API or to a host you [allow at install time](docs/install.md#custom-api-endpoints), and never logs it or writes it to status. Outside the cluster it only calls the configured Hyperbolic endpoint, and its blast radius is exactly what your API key can already do. See [Credentials](docs/architecture.md#credentials) and, for least privilege, the [namespaced install](docs/install.md#namespaced-install).
 
 Report vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes.
 

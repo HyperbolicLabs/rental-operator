@@ -16,6 +16,13 @@ replicaCount: 1
 #   watchNamespaces: [ml-team, research]
 watchNamespaces: []
 
+# Hosts, besides Hyperbolic's own API, that the endpoint of a ProviderConfig or
+# ClusterProviderConfig may name. Whoever can edit those objects can then have
+# the operator send the API key in the Secret they reference to these hosts, so
+# list only hosts you trust with it. Add a port if it is not 443.
+#   allowedEndpointHosts: [hyperbolic-gateway.example.com]
+allowedEndpointHosts: []
+
 # Leader election lets you run more than one replica safely.
 leaderElection:
   enabled: true

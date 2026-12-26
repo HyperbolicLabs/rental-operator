@@ -14,4 +14,4 @@ Before 1.0, only the latest minor release receives security fixes.
 
 ## Handling API keys
 
-The operator reads your Hyperbolic API key from a Kubernetes Secret you control, sends it only to the endpoint configured on the `ProviderConfig` over HTTPS, and never logs it or writes it to a resource's status. If you believe a key was exposed, revoke it in the [Hyperbolic dashboard](https://app.hyperbolic.ai) immediately and update the Secret.
+The operator reads your Hyperbolic API key from a Kubernetes Secret you control, sends it over HTTPS only to Hyperbolic's own API, or to a host that whoever installed the operator [allowed](docs/install.md#custom-api-endpoints), and never logs it or writes it to a resource's status. If you believe a key was exposed, revoke it in the [Hyperbolic dashboard](https://app.hyperbolic.ai) immediately and update the Secret.

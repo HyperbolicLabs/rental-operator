@@ -93,8 +93,9 @@ func (r *GPUAvailabilityReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 
 	hc, err := creds.Client(r.NewClient)
 	if err != nil {
-		r.setReady(&ga, metav1.ConditionFalse, hypv1alpha1.ReasonCredentialError, err.Error())
-		r.setSynced(&ga, metav1.ConditionFalse, hypv1alpha1.ReasonCredentialError, err.Error())
+		reason := credentialErrorReason(err)
+		r.setReady(&ga, metav1.ConditionFalse, reason, err.Error())
+		r.setSynced(&ga, metav1.ConditionFalse, reason, err.Error())
 		return r.finish(ctx, &ga, apiRetry)
 	}
 	options, fetchedAt, fetchErr := r.RentalOptions.Get(ctx, hc, creds.Key())

@@ -86,7 +86,11 @@ func reconcileConfig(ctx context.Context, c client.Client, creds account.Resolve
 	hc, err := rc.Client(newClient)
 	if err != nil {
 		log.Info("cannot build an API client", "error", err.Error())
-		return finishConfigNotReady(ctx, c, v, "InvalidEndpoint", err.Error())
+		reason := "InvalidEndpoint"
+		if errors.Is(err, account.ErrEndpointNotAllowed) {
+			reason = hypv1alpha1.ReasonEndpointNotAllowed
+		}
+		return finishConfigNotReady(ctx, c, v, reason, err.Error())
 	}
 
 	bal, err := account.GetBalance(ctx, hc)

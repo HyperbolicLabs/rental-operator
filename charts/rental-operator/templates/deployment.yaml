@@ -48,6 +48,9 @@ spec:
             {{- with .Values.watchNamespaces }}
             - --watch-namespaces={{ join "," . }}
             {{- end }}
+            {{- with .Values.allowedEndpointHosts }}
+            - --allowed-endpoint-hosts={{ join "," . }}
+            {{- end }}
           env:
             # ClusterProviderConfig Secrets live in the operator's namespace.
             - name: POD_NAMESPACE

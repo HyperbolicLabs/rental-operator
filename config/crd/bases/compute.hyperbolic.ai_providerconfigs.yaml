@@ -100,7 +100,9 @@ spec:
                   Endpoint is the Hyperbolic API base URL. Defaults to
                   https://api.hyperbolic.ai. It must use https. Plain http is accepted
                   only for loopback test servers, so an API key never crosses a network
-                  unencrypted.
+                  unencrypted. The operator sends the key only to Hyperbolic's own API and
+                  to hosts its --allowed-endpoint-hosts flag names. With any other host the
+                  config reports EndpointNotAllowed.
                 maxLength: 2048
                 type: string
                 x-kubernetes-validations:

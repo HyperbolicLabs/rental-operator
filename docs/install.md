@@ -3,6 +3,7 @@
 - [Prerequisites](#prerequisites)
 - [Install](#install)
 - [Namespaced install](#namespaced-install)
+- [Custom API endpoints](#custom-api-endpoints)
 - [Verify a release](#verify-a-release)
 - [Upgrade](#upgrade)
 - [Uninstall](#uninstall)
@@ -49,6 +50,25 @@ helm install rental-operator ./charts/rental-operator \
 
 GPURentals, ProviderConfigs and their Secrets in other namespaces are then ignored. ClusterProviderConfigs still work: the chart adds a narrow `ClusterRole` for them and for reading namespace labels (no Secrets), and reads their Secrets only in the operator's namespace.
 
+## Custom API endpoints
+
+The operator sends API keys only to Hyperbolic's own API (`api.hyperbolic.ai`, and `api.hyperbolic.xyz`, its original domain) and to loopback test servers. If your ProviderConfigs point at another host, such as a gateway or a staging API, allow it when you install the operator:
+
+```console
+helm upgrade --install rental-operator ./charts/rental-operator \
+  --namespace rental-operator-system --create-namespace \
+  --set 'allowedEndpointHosts={hyperbolic-gateway.example.com}'
+```
+
+Each entry is one exact host, with a port if it is not 443. Wildcards are not supported. With the kustomize manifests, add `--allowed-endpoint-hosts=<host>,<host>` to the manager's arguments. Anyone who can edit a ProviderConfig can have the key in the Secret it names sent to these hosts, so list only hosts you trust with it.
+
+A config that names any other host reports `EndpointNotAllowed`, and so does everything that uses it. Its rentals keep running and billing, but the operator cannot poll or terminate them until the host is allowed, so allow it **before** you upgrade from a version without this setting (0.1.1 and earlier). This lists the endpoints in use:
+
+```console
+kubectl get providerconfigs,clusterproviderconfigs -A \
+  -o custom-columns=KIND:.kind,NAMESPACE:.metadata.namespace,NAME:.metadata.name,ENDPOINT:.spec.endpoint
+```
+
 ## Verify a release
 
 Every release is signed with [cosign](https://docs.sigstore.dev/) (keyless, from the release workflow's GitHub identity), and the image carries an SPDX SBOM and SLSA build provenance. To verify before installing:
@@ -75,6 +95,8 @@ helm upgrade rental-operator oci://ghcr.io/hyperboliclabs/charts/rental-operator
 ```
 
 From a checkout, apply `charts/rental-operator/crds/` instead.
+
+If a ProviderConfig or ClusterProviderConfig sets a custom `spec.endpoint`, [allow its host](#custom-api-endpoints) in the same upgrade.
 
 Read the [release notes](https://github.com/HyperbolicLabs/rental-operator/releases) first. Before 1.0 a minor release may change the API, and its notes say how to migrate. Rentals keep running during the upgrade, and the new operator picks them up from their status and annotations.
 
