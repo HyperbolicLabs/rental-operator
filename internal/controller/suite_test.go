@@ -92,6 +92,22 @@ var _ = AfterSuite(func() {
 	Expect(err).NotTo(HaveOccurred())
 })
 
+// Every spec starts its own fake accounts, and they all number their rentals
+// alike, while real rental ids are never reused. Remove the GPURentals of earlier
+// specs, so that a spec does not see its own rental ids as taken.
+var _ = BeforeEach(func() {
+	var list computev1alpha1.GPURentalList
+	Expect(k8sClient.List(ctx, &list)).To(Succeed())
+	for i := range list.Items {
+		gr := &list.Items[i]
+		if len(gr.Finalizers) > 0 {
+			gr.Finalizers = nil
+			Expect(client.IgnoreNotFound(k8sClient.Update(ctx, gr))).To(Succeed())
+		}
+		Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, gr))).To(Succeed())
+	}
+})
+
 // getFirstFoundEnvTestBinaryDir locates the first binary in the specified path.
 // ENVTEST-based tests depend on specific binaries, usually located in paths set by
 // controller-runtime. When running tests directly (e.g., via an IDE) without using

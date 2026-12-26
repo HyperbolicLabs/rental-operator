@@ -29,6 +29,7 @@ import (
 	"github.com/HyperbolicLabs/hyperbolic-go/hyperbolictest"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	clocktesting "k8s.io/utils/clock/testing"
@@ -126,6 +127,7 @@ var _ = Describe("Creating without renting twice", func() {
 		Expect(gr.Status.RentalID).To(Equal(matches[0].RentalID))
 		Expect(gr.Annotations).To(HaveKeyWithValue(hypv1alpha1.AnnotationRentalID, matches[0].RentalID))
 		Expect(gr.Annotations).NotTo(HaveKey(hypv1alpha1.AnnotationCreatePending))
+		Expect(apimeta.FindStatusCondition(gr.Status.Conditions, hypv1alpha1.ConditionCreatePending)).To(BeNil())
 	}
 
 	It("sends every rental with its label and records the id", func() {
@@ -145,6 +147,7 @@ var _ = Describe("Creating without renting twice", func() {
 		gr := &hypv1alpha1.GPURental{}
 		Expect(k8sClient.Get(ctx, key, gr)).To(Succeed())
 		Expect(gr.Annotations).To(HaveKey(hypv1alpha1.AnnotationCreatePending))
+		Expect(conditionOf(gr.Status.Conditions, hypv1alpha1.ConditionCreatePending).Status).To(Equal(metav1.ConditionTrue))
 		Expect(gr.Status.RentalID).To(BeEmpty())
 
 		reconcileOnce(ctx, r, key) // finds it by label
@@ -214,6 +217,7 @@ var _ = Describe("Creating without renting twice", func() {
 		gr := &hypv1alpha1.GPURental{}
 		Expect(k8sClient.Get(ctx, key, gr)).To(Succeed())
 		Expect(gr.Annotations).NotTo(HaveKey(hypv1alpha1.AnnotationCreatePending))
+		Expect(apimeta.FindStatusCondition(gr.Status.Conditions, hypv1alpha1.ConditionCreatePending)).To(BeNil())
 		Expect(gr.Status.Phase).To(Equal(hypv1alpha1.PhaseBlocked))
 		Expect(conditionOf(gr.Status.Conditions, hypv1alpha1.ConditionReady).Reason).To(Equal(hypv1alpha1.ReasonInsufficientBalance))
 		Expect(acct.api.ActiveRentals()).To(BeEmpty())
@@ -245,6 +249,22 @@ var _ = Describe("Creating without renting twice", func() {
 			},
 		})
 		gr := acct.rental("no-write-ahead")
+		Expect(k8sClient.Create(ctx, gr)).To(Succeed())
+		key := client.ObjectKeyFromObject(gr)
+		reconcileOnce(ctx, r, key) // finalizer
+
+		_, err := r.Reconcile(ctx, reconcile.Request{NamespacedName: key})
+		Expect(err).To(MatchError(ContainSubstring("create-pending")))
+		Expect(posts()).To(Equal(0))
+	})
+
+	It("sends nothing if create-pending cannot be recorded on status", func() {
+		r.Client = interceptedClient(interceptor.Funcs{
+			SubResourcePatch: func(context.Context, client.Client, string, client.Object, client.Patch, ...client.SubResourcePatchOption) error {
+				return errors.New("injected: status patch refused")
+			},
+		})
+		gr := acct.rental("no-status-write-ahead")
 		Expect(k8sClient.Create(ctx, gr)).To(Succeed())
 		key := client.ObjectKeyFromObject(gr)
 		reconcileOnce(ctx, r, key) // finalizer
@@ -299,6 +319,10 @@ var _ = Describe("Creating without renting twice", func() {
 			}
 
 			gr := acct.rental(fmt.Sprintf("loop-%d", i))
+			if i%2 == 1 {
+				gr.Spec.DisplayName = fmt.Sprintf("named-%d", i)
+			}
+			clk.SetTime(time.Now()) // the fake API dates rentals with the real time
 			Expect(k8sClient.Create(ctx, gr)).To(Succeed())
 			key := client.ObjectKeyFromObject(gr)
 			for range 10 {
@@ -307,7 +331,7 @@ var _ = Describe("Creating without renting twice", func() {
 				if gr.Status.RentalID != "" {
 					break
 				}
-				clk.SetTime(clk.Now().Add(2 * time.Minute)) // let any grace period pass
+				clk.SetTime(clk.Now().Add(createRequestTimeout + createSettleGrace + time.Second)) // let any grace period pass
 			}
 			failNextIDWrite, failNextStatusWrite = false, false
 			Expect(gr.Status.RentalID).NotTo(BeEmpty(), "object %d never got its rental: %+v", i, gr.Status.Conditions)

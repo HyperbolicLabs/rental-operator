@@ -71,7 +71,9 @@ type GPURentalSpec struct {
 	// sent as the rental's label. If unset, the operator uses
 	// "<metadata.name>-<first 6 characters of the UID>". The operator uses the
 	// label to find its rental if a create's outcome is unknown, so it should
-	// be unique within the account.
+	// be unique within the account: while another active rental has the same
+	// name, GPU type and count, nothing is rented and Ready says
+	// RentalNotAdopted.
 	// +kubebuilder:validation:MaxLength=40
 	// +optional
 	DisplayName string `json:"displayName,omitempty"`
@@ -208,6 +210,13 @@ const (
 	// this object's label). The operator stops and waits for a person rather
 	// than risk renting twice.
 	ReasonCreateOutcomeUnknown = "CreateOutcomeUnknown"
+	// ReasonRentalNotAdopted means the account has a rental with this
+	// object's displayName, or the one its rental-id annotation names, but
+	// nothing shows that this object created it. The operator neither takes it
+	// over nor rents another.
+	ReasonRentalNotAdopted = "RentalNotAdopted"
+	// ReasonCreateSent is CreatePending=True: a create was sent.
+	ReasonCreateSent = "CreateSent"
 )
 
 // GPURentalStatus is the observed state of a GPURental.
@@ -262,6 +271,7 @@ type GPURentalStatus struct {
 
 	// Conditions are Ready (is the rental running, the reason says why not)
 	// and Synced (could the last reconcile reach the Hyperbolic API).
+	// CreatePending is present while the outcome of a create is not known.
 	// +listType=map
 	// +listMapKey=type
 	// +optional

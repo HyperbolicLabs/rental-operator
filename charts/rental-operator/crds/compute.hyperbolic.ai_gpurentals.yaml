@@ -89,7 +89,9 @@ spec:
                   sent as the rental's label. If unset, the operator uses
                   "<metadata.name>-<first 6 characters of the UID>". The operator uses the
                   label to find its rental if a create's outcome is unknown, so it should
-                  be unique within the account.
+                  be unique within the account: while another active rental has the same
+                  name, GPU type and count, nothing is rented and Ready says
+                  RentalNotAdopted.
                 maxLength: 40
                 type: string
               gpuCount:
@@ -243,6 +245,7 @@ spec:
                 description: |-
                   Conditions are Ready (is the rental running, the reason says why not)
                   and Synced (could the last reconcile reach the Hyperbolic API).
+                  CreatePending is present while the outcome of a create is not known.
                 items:
                   description: Condition contains details for one aspect of the current
                     state of this API Resource.

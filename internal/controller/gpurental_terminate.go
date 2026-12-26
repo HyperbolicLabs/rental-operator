@@ -105,7 +105,7 @@ func (r *GPURentalReconciler) mayBeBilling(gr *hypv1alpha1.GPURental) bool {
 	if gr.Status.TerminatedAt != nil {
 		return false
 	}
-	_, pending := createPendingSince(gr)
+	_, pending := rentalPendingSince(gr)
 	return r.rentalID(gr) != "" || pending
 }
 
@@ -117,18 +117,28 @@ func (r *GPURentalReconciler) terminate(ctx context.Context, gr *hypv1alpha1.GPU
 		return true, ctrl.Result{}, nil
 	}
 
-	id := r.rentalID(gr)
+	id := gr.Status.RentalID
 	if id == "" {
-		// A create was sent but its outcome is unknown: find it by label.
-		since, _ := createPendingSince(gr)
-		matches, err := r.findByLabel(ctx, hc, gr)
+		// A create was sent but its outcome was not recorded on status: find
+		// the rental by its annotated id or its label.
+		matches, unproven, err := r.findUnrecorded(ctx, hc, gr)
 		if err != nil {
 			r.setSynced(gr, metav1.ConditionFalse, hypv1alpha1.ReasonAPIError, "list rentals: "+err.Error())
 			res, err := r.finish(ctx, gr, apiRetry)
 			return false, res, err
 		}
+		if len(matches) == 0 && unproven {
+			msg := "An active rental matches this GPURental's name or annotation, but nothing shows that this GPURental created it, " +
+				"so the operator does not terminate it. If it is this GPURental's, terminate it in the Hyperbolic dashboard. " +
+				"To finish without waiting for that rental to end, set spec.deletionPolicy: Orphan and delete the GPURental."
+			r.Recorder.Eventf(gr, nil, corev1.EventTypeWarning, eventTerminationBlocked, actionTerminate, "%s", msg)
+			r.setReady(gr, metav1.ConditionUnknown, hypv1alpha1.ReasonRentalNotAdopted, msg)
+			res, err := r.finish(ctx, gr, blockedRetry)
+			return false, res, err
+		}
 		switch len(matches) {
 		case 0:
+			since, _ := rentalPendingSince(gr)
 			if wait := since.Add(createRequestTimeout + createSettleGrace).Sub(r.Clock.Now()); wait > 0 {
 				gr.Status.Phase = hypv1alpha1.PhaseTerminating
 				r.setReady(gr, metav1.ConditionFalse, hypv1alpha1.ReasonTerminating,

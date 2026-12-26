@@ -55,7 +55,7 @@ spec:
 | `gpuCount` | int (required) | GPUs to rent. `>8` yields a multi-node rental. |
 | `region` | string | Region to rent in. Omit to auto-pick the cheapest available. |
 | `networkType` | enum | `ethernet` or `infiniband`. Omit to let the operator pick an available fabric. |
-| `displayName` | string, up to 40 characters | Name shown in the Hyperbolic dashboard (the rental label). Defaults to `<metadata.name>-<6 characters of the UID>`. The operator uses the label to find its rental if a create's outcome is unknown, so keep it unique within the account. |
+| `displayName` | string, up to 40 characters | Name shown in the Hyperbolic dashboard (the rental label). Defaults to `<metadata.name>-<6 characters of the UID>`. The operator uses the label to find its rental if a create's outcome is unknown, so keep it unique within the account. While another active rental has the same name, GPU type and count, nothing is rented (`RentalNotAdopted`). |
 | `ports` | []int | Ports to open on the instance IP (forge regions only, at most 20, unique, 1-65535). |
 | `maxPriceCentsPerHour` | int | Refuse to create above this hourly price. Can be changed at any time. |
 | `terminated` | bool | Permanently release the GPUs but keep the object as a read-only record. This is one-way and cannot be unset. Create a new GPURental to rent again. |
@@ -78,7 +78,7 @@ spec:
 | `instances[]` | Per-node `instanceRef`, `phase`, `ssh`, `internalIp`. |
 | `sshKeyIds` | The saved keys the operator authorized on the rental, from `sshKeyRefs`. |
 | `terminatedAt` | When the rental was seen terminated. Once set, the object is a read-only record and never rents again. |
-| `conditions[]` | `Ready` and `Synced` (see below). |
+| `conditions[]` | `Ready` and `Synced` (see below), and `CreatePending` while the outcome of a create is not known. |
 
 ## GPUAvailability
 
@@ -161,6 +161,7 @@ kubectl describe gpurental train-run-42
 | `CredentialError` | The Secret/key is missing or invalid. |
 | `APIError` | The Hyperbolic API failed (5xx, timeout, rate limit). Retried every 30s. |
 | `CreateOutcomeUnknown` | A create may have succeeded, but several active rentals carry this object's label, so the operator can't tell which is its own. It creates nothing more. Terminate the extras in the dashboard and it adopts the one left. |
+| `RentalNotAdopted` | The account has an active rental with this object's `displayName`, GPU type and count, or the one its `compute.hyperbolic.ai/rental-id` annotation names, but nothing shows that this GPURental created it. The operator does not take it over, terminate it or rent another. Create a GPURental with another `displayName`, or remove the annotation if you copied it from another object. To keep that rental, [hand it over](operations.md#hand-a-running-rental-to-a-gpurental). |
 | `Saved` | SSHKey: the operator saved the key. Deleting the SSHKey deletes it, unless `deletionPolicy` is `Orphan`. |
 | `Adopted` | SSHKey: the account already had the key. GPURentals can use it, and the operator never deletes it. |
 | `KeyRejected` | SSHKey: the API refused to save the key, for example an unsupported key type. The message has the API's reason. |
@@ -168,4 +169,4 @@ kubectl describe gpurental train-run-42
 
 Preflight failures never create a rental (no charge), and the operator backs off rather than hot-looping. Fix the spec or the account and it recovers on its own.
 
-Creates are never retried blindly. Before each create the operator records `compute.hyperbolic.ai/create-pending` on the object. If a create times out or fails with a 5xx (it may still have happened), the operator looks the rental up by its label and adopts it, and only creates again once a minute has passed with nothing found. Saving an SSH key works the same way, and the account refuses a second copy of a key, so a key is never saved twice.
+Creates are never retried blindly. Before each create the operator records the `CreatePending` condition and the annotation `compute.hyperbolic.ai/create-pending` on the object. If a create times out or fails with a 5xx (it may still have happened), the operator looks the rental up by its label and records it, and only creates again once a minute has passed with nothing found. Saving an SSH key works the same way, and the account refuses a second copy of a key, so a key is never saved twice.

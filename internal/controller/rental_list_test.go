@@ -106,13 +106,15 @@ var _ = Describe("One rental list per account", func() {
 
 		// A rental the cached list has never seen, recorded on an object the
 		// way a crash after create leaves it (id annotation, no status).
-		created, err := acct.api.Client(GinkgoTB()).Rentals.Create(ctx, h100x1("late"))
-		Expect(err).NotTo(HaveOccurred())
 		gr := acct.rental("late")
-		gr.Annotations = map[string]string{hypv1alpha1.AnnotationRentalID: created.RentalID}
 		Expect(k8sClient.Create(ctx, gr)).To(Succeed())
 		key := client.ObjectKeyFromObject(gr)
 		reconcileOnce(ctx, r, key) // finalizer
+		created, err := acct.api.Client(GinkgoTB()).Rentals.Create(ctx, h100x1(rentalLabel(gr)))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(k8sClient.Get(ctx, key, gr)).To(Succeed())
+		gr.Annotations = map[string]string{hypv1alpha1.AnnotationRentalID: created.RentalID}
+		Expect(k8sClient.Update(ctx, gr)).To(Succeed())
 		reconcileOnce(ctx, r, key)
 
 		Expect(k8sClient.Get(ctx, key, gr)).To(Succeed())

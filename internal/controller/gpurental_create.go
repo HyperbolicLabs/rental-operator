@@ -21,7 +21,7 @@ package controller
 //
 //  1. Every rental carries a recognizable label (rentalLabel).
 //  2. Before sending a create, the operator records create-pending on the
-//     object. If that write fails, nothing is sent.
+//     object, on status and on an annotation. If that fails, nothing is sent.
 //  3. After a successful create, the rental id is recorded (and create-pending
 //     cleared) before status is written.
 //  4. Whenever create-pending is present without a rental id (the operator
@@ -30,6 +30,9 @@ package controller
 //     one match is adopted; none means wait until the request could no longer
 //     land, then create again; several means stop and let a person decide.
 //     Renting twice is worse than waiting.
+//
+// A rental is adopted only if this object can be shown to have created it. See
+// gpurental_ownership.go.
 
 import (
 	"context"
@@ -37,6 +40,7 @@ import (
 	"strings"
 	"time"
 
+	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
@@ -79,8 +83,8 @@ func rentalLabel(gr *hypv1alpha1.GPURental) string {
 	return name + "-" + uid
 }
 
-// createPendingSince reports when the object's last create was sent, if its
-// outcome has not been recorded yet.
+// createPendingSince reports when the object's annotation says its last create
+// was sent, if its outcome has not been recorded yet.
 func createPendingSince(obj metav1.Object) (time.Time, bool) {
 	v, ok := obj.GetAnnotations()[hypv1alpha1.AnnotationCreatePending]
 	if !ok {
@@ -96,22 +100,17 @@ func createPendingSince(obj metav1.Object) (time.Time, bool) {
 }
 
 // findByLabel returns the active rentals that carry the object's label and
-// match its shape. The shape check keeps a stranger's rental with the same
-// dashboard name from being adopted.
+// match its shape, whoever created them.
 func (r *GPURentalReconciler) findByLabel(ctx context.Context, hc *hyperbolic.Client, gr *hypv1alpha1.GPURental) ([]hyperbolic.RentalWithStatus, error) {
 	rentals, err := account.RentalsWithLabel(ctx, hc, rentalLabel(gr))
 	if err != nil {
 		return nil, err
 	}
 	matches := make([]hyperbolic.RentalWithStatus, 0, len(rentals))
-	for _, vm := range rentals {
-		if vm.GPUType != gr.Spec.GPUType || vm.GPUCount != int(gr.Spec.GPUCount) {
-			continue
+	for i := range rentals {
+		if matchesSpec(gr, &rentals[i]) {
+			matches = append(matches, rentals[i])
 		}
-		if gr.Spec.Region != "" && vm.Region != gr.Spec.Region {
-			continue
-		}
-		matches = append(matches, vm)
 	}
 	return matches, nil
 }
@@ -119,10 +118,13 @@ func (r *GPURentalReconciler) findByLabel(ctx context.Context, hc *hyperbolic.Cl
 // resolvePendingCreate settles a create whose outcome was not recorded.
 func (r *GPURentalReconciler) resolvePendingCreate(ctx context.Context, gr *hypv1alpha1.GPURental, hc *hyperbolic.Client, creds account.Credentials, since time.Time) (ctrl.Result, error) {
 	log := logf.FromContext(ctx)
-	matches, err := r.findByLabel(ctx, hc, gr)
+	matches, unproven, err := r.findUnrecorded(ctx, hc, gr)
 	if err != nil {
 		r.setSynced(gr, metav1.ConditionFalse, hypv1alpha1.ReasonAPIError, "list rentals: "+err.Error())
 		return r.finish(ctx, gr, apiRetry)
+	}
+	if len(matches) == 0 && unproven {
+		return r.refuseAdoption(ctx, gr, nameTaken(gr))
 	}
 	r.setSynced(gr, metav1.ConditionTrue, hypv1alpha1.ReasonReconcileSuccess, "")
 
@@ -138,10 +140,11 @@ func (r *GPURentalReconciler) resolvePendingCreate(ctx context.Context, gr *hypv
 			return r.finish(ctx, gr, wait)
 		}
 		log.Info("the last create did not take effect; creating again")
-		if err := patchAnnotations(ctx, r.Client, gr, nil, hypv1alpha1.AnnotationCreatePending); err != nil {
+		if err := r.clearCreatePending(ctx, gr); err != nil {
 			return ctrl.Result{}, err
 		}
-		return r.preflightAndCreate(ctx, gr, hc, creds)
+		// Start over: the display name may have been taken meanwhile.
+		return r.reconcileEnsureCreated(ctx, gr, hc, creds)
 	default:
 		ids := make([]string, 0, len(matches))
 		for _, vm := range matches {
@@ -167,7 +170,9 @@ func (r *GPURentalReconciler) adopt(ctx context.Context, gr *hypv1alpha1.GPURent
 
 // recordRentalID stores the rental's id on the object and clears
 // create-pending in one write, before status is updated: an annotation
-// survives a failed status write.
+// survives a failed status write. The CreatePending condition is only removed
+// from gr, for the caller's status write to store together with the id. Until
+// then it is what shows that the annotated rental is this object's.
 func (r *GPURentalReconciler) recordRentalID(ctx context.Context, gr *hypv1alpha1.GPURental, id string) error {
 	err := patchAnnotations(ctx, r.Client, gr,
 		map[string]string{hypv1alpha1.AnnotationRentalID: id},
@@ -175,18 +180,32 @@ func (r *GPURentalReconciler) recordRentalID(ctx context.Context, gr *hypv1alpha
 	if err != nil {
 		return fmt.Errorf("record rental id %s: %w", id, err)
 	}
+	apimeta.RemoveStatusCondition(&gr.Status.Conditions, hypv1alpha1.ConditionCreatePending)
 	return nil
 }
 
-// reconcileEnsureCreated adopts an orphaned rental or creates a new one.
-func (r *GPURentalReconciler) reconcileEnsureCreated(ctx context.Context, gr *hypv1alpha1.GPURental, hc *hyperbolic.Client, creds account.Credentials) (ctrl.Result, error) {
-	log := logf.FromContext(ctx)
+// nameTaken explains why a rental with this object's label is not adopted.
+func nameTaken(gr *hypv1alpha1.GPURental) string {
+	return fmt.Sprintf("An active rental on this account already has the name %q and this GPU type and count, "+
+		"and nothing shows that this GPURental created it, so it was not taken over and nothing was rented. "+
+		"Use another spec.displayName in a new GPURental. If the rental should belong to this one, "+
+		"%s", rentalLabel(gr), handOverHint)
+}
 
+// handOverHint tells people how to give a rental to a GPURental on purpose.
+const handOverHint = "someone who may write its status can hand it over: " +
+	"https://github.com/HyperbolicLabs/rental-operator/blob/main/docs/operations.md#hand-a-running-rental-to-a-gpurental"
+
+// reconcileEnsureCreated finds the rental of an earlier create that was not
+// recorded, or creates one.
+func (r *GPURentalReconciler) reconcileEnsureCreated(ctx context.Context, gr *hypv1alpha1.GPURental, hc *hyperbolic.Client, creds account.Credentials) (ctrl.Result, error) {
 	// Recovery path 1: an annotation id from a prior create whose status
-	// write didn't land. The annotation is only written after a successful
-	// create, so a rental exists — never fall through to create from here (that
-	// would double-rent). On a transient list error, retry; if the rental is
-	// genuinely gone it was terminated externally, so stop (we don't re-rent).
+	// write didn't land. The operator only writes the annotation after a
+	// successful create, so a rental exists — never fall through to create from
+	// here (that would double-rent). On a transient list error, retry; if the
+	// rental is genuinely gone it was terminated externally, so stop (we don't
+	// re-rent). The annotation can also have been written by hand or copied
+	// from another object, so check that the rental is this object's.
 	if id := gr.Annotations[hypv1alpha1.AnnotationRentalID]; id != "" {
 		vm, err := r.findRental(ctx, hc, creds.Key(), id)
 		if err != nil {
@@ -194,34 +213,43 @@ func (r *GPURentalReconciler) reconcileEnsureCreated(ctx context.Context, gr *hy
 			return r.finish(ctx, gr, apiRetry)
 		}
 		r.setSynced(gr, metav1.ConditionTrue, hypv1alpha1.ReasonReconcileSuccess, "")
-		if vm != nil {
-			r.applyRentalToStatus(gr, vm)
-			return r.finish(ctx, gr, pollInterval(vm.Status))
+		if vm == nil {
+			r.markTerminatedExternally(gr)
+			return r.finish(ctx, gr, 0)
 		}
-		r.markTerminatedExternally(gr)
-		return r.finish(ctx, gr, 0)
+		others, err := r.rentalsOfOthers(ctx, gr)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		if others[id] || !createdBy(gr, vm) {
+			return r.refuseAdoption(ctx, gr, fmt.Sprintf(
+				"The annotation %s names rental %s, but nothing shows that this GPURental created it, so it was not taken over and nothing was rented. "+
+					"Remove the annotation to rent a new one. If the rental should belong to this GPURental, %s",
+				hypv1alpha1.AnnotationRentalID, id, handOverHint))
+		}
+		return r.adopt(ctx, gr, vm)
 	}
 
 	// Recovery path 2: a create was sent but its outcome was never recorded.
 	// Find the rental by label before anything else. Never create blindly.
-	if since, pending := createPendingSince(gr); pending {
+	if since, pending := rentalPendingSince(gr); pending {
 		return r.resolvePendingCreate(ctx, gr, hc, creds, since)
 	}
 
-	// Recovery path 3: a user-chosen display name may already name a rental
-	// (for example one left running by a GPURental deleted with
-	// deletionPolicy Orphan). Adopt it if exactly one matches. A generated
-	// label contains this object's UID, so no other rental can carry it.
+	// A user-chosen display name may already name a rental: another object's,
+	// one started in the dashboard, or one left running by a GPURental deleted
+	// with deletionPolicy Orphan. This object has not sent a create, so it is
+	// not this object's. Creating a second one could rent twice by accident, and
+	// its label could not tell the two apart later, so let a person decide. A
+	// generated label contains this object's UID and needs no such check.
 	if gr.Spec.DisplayName != "" {
 		matches, err := r.findByLabel(ctx, hc, gr)
 		if err != nil {
 			r.setSynced(gr, metav1.ConditionFalse, hypv1alpha1.ReasonAPIError, "list rentals: "+err.Error())
 			return r.finish(ctx, gr, apiRetry)
 		}
-		if len(matches) == 1 {
-			log.Info("adopted existing rental by label", "rentalId", matches[0].RentalID)
-			r.setSynced(gr, metav1.ConditionTrue, hypv1alpha1.ReasonReconcileSuccess, "")
-			return r.adopt(ctx, gr, &matches[0])
+		if len(matches) > 0 {
+			return r.refuseAdoption(ctx, gr, nameTaken(gr))
 		}
 	}
 
@@ -297,10 +325,9 @@ func (r *GPURentalReconciler) preflightAndCreate(ctx context.Context, gr *hypv1a
 		req.SSHPublicKeyIds = &ids
 	}
 
-	// Write ahead: if this annotation cannot be recorded, send nothing.
-	pending := map[string]string{hypv1alpha1.AnnotationCreatePending: r.Clock.Now().UTC().Format(time.RFC3339)}
-	if err := patchAnnotations(ctx, r.Client, gr, pending); err != nil {
-		return ctrl.Result{}, fmt.Errorf("record create-pending: %w", err)
+	// Write ahead: if this cannot be recorded, send nothing.
+	if err := r.recordCreatePending(ctx, gr); err != nil {
+		return ctrl.Result{}, err
 	}
 
 	row, err := hc.Rentals.Create(ctx, req)
@@ -318,8 +345,8 @@ func (r *GPURentalReconciler) preflightAndCreate(ctx context.Context, gr *hypv1a
 	}
 	if err != nil {
 		// A definite failure: nothing was created.
-		if cerr := patchAnnotations(ctx, r.Client, gr, nil, hypv1alpha1.AnnotationCreatePending); cerr != nil {
-			return ctrl.Result{}, fmt.Errorf("clear create-pending: %w", cerr)
+		if cerr := r.clearCreatePending(ctx, gr); cerr != nil {
+			return ctrl.Result{}, cerr
 		}
 		reason, msg := classifyCreateError(err)
 		log.Info("create failed", "reason", reason, "error", err.Error())
