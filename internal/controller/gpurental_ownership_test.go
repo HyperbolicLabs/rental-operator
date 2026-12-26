@@ -270,6 +270,27 @@ var _ = Describe("A rental belongs to the GPURental that created it", func() {
 			Expect(gone(key)).To(BeTrue())
 		})
 
+		It("does not take a rental that appeared long after the create it sent", func() {
+			acct.api.InjectFault(hyperbolictest.Fault{Method: http.MethodPost, Path: hyperbolictest.PathRentals, Status: http.StatusBadGateway})
+			key := add(acct.tenantNS, "paused", displayName)
+			r.Clock = clocktesting.NewFakePassiveClock(time.Now().Add(-time.Hour))
+			reconcileOnce(ctx, r, key) // outcome unknown, nothing was created
+			r.Clock = clocktesting.NewFakePassiveClock(time.Now())
+
+			// The operator could not look for an hour, and someone rented meanwhile.
+			vm, err := acct.api.Client(GinkgoTB()).Rentals.Create(ctx, h100x1(displayName))
+			Expect(err).NotTo(HaveOccurred())
+			reconcileOnce(ctx, r, key)
+			gr := get(key)
+			Expect(gr.Status.RentalID).To(BeEmpty())
+			Expect(conditionOf(gr.Status.Conditions, hypv1alpha1.ConditionReady).Reason).To(Equal(hypv1alpha1.ReasonRentalNotAdopted))
+
+			Expect(k8sClient.Delete(ctx, gr)).To(Succeed())
+			reconcileOnce(ctx, r, key)
+			Expect(terminates()).To(BeZero())
+			Expect(acct.api.ActiveRentals()).To(ConsistOf(HaveField("RentalID", vm.RentalID)))
+		})
+
 		It("does not take the rental another object created with the same name meanwhile", func() {
 			acct.api.InjectFault(hyperbolictest.Fault{Method: http.MethodPost, Path: hyperbolictest.PathRentals, Status: http.StatusBadGateway})
 			first := add(acct.tenantNS, "first", displayName)
@@ -330,6 +351,9 @@ var _ = Describe("createdBy", func() {
 		Entry("no label", rental(""), other(func(vm *hyperbolic.RentalWithStatus) { vm.Label.SetNull() }), false),
 		Entry("a display name alone", rental("sweep"), vm("sweep", now), false),
 		Entry("a display name after this object sent a create", sent(rental("sweep"), now), vm("sweep", now.Add(time.Second)), true),
+		Entry("a display name on a rental that appeared as late as the create could land", sent(rental("sweep"), now), vm("sweep", now.Add(createRequestTimeout+createSettleGrace)), true),
+		Entry("a display name long after this object sent a create", sent(rental("sweep"), now), vm("sweep", now.Add(time.Hour)), false),
+		Entry("a generated label long after the object was created", rental(""), vm("train-0f4d2a", now.Add(time.Hour)), true),
 		Entry("a display name long before this object sent a create", sent(rental("sweep"), now), vm("sweep", now.Add(-time.Hour)), false),
 	)
 })

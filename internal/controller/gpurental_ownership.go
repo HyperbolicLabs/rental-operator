@@ -108,14 +108,16 @@ func matchesSpec(gr *hypv1alpha1.GPURental, vm *hyperbolic.RentalWithStatus) boo
 }
 
 // createdBy reports whether gr can be shown to have created vm: vm is what gr
-// would create, and it appeared after gr sent a create, or it carries gr's UID
-// in its label. The UID part is short, so vm must also not be older than gr.
+// would create, and it appeared while a create gr sent could still land, or it
+// carries gr's UID in its label. The UID part is short, so vm must also not be
+// older than gr.
 func createdBy(gr *hypv1alpha1.GPURental, vm *hyperbolic.RentalWithStatus) bool {
 	if label, err := vm.Label.Get(); err != nil || label != rentalLabel(gr) || !matchesSpec(gr, vm) {
 		return false
 	}
 	createdSince := func(t time.Time) bool { return !vm.CreatedAt.Before(t.Add(-clockSkew)) }
-	if sent, ok := createSentAt(gr); ok && createdSince(sent) {
+	if sent, ok := createSentAt(gr); ok && createdSince(sent) &&
+		!vm.CreatedAt.After(sent.Add(createRequestTimeout+createSettleGrace+clockSkew)) {
 		return true
 	}
 	return gr.Spec.DisplayName == "" && createdSince(gr.CreationTimestamp.Time)
