@@ -113,7 +113,7 @@ Saves an SSH public key on the account, so GPURentals can authorize it by name. 
 |---|---|---|
 | `providerConfigRef` | `{kind, name}` (required) | The account to save the key on. Cannot change. |
 | `publicKey` | string (required) | One OpenSSH public key line, such as the contents of `~/.ssh/id_ed25519.pub`. Cannot change. |
-| `deletionPolicy` | `Delete` \| `Orphan` | What deleting the object does. `Delete` (default) deletes the key from the account if the operator saved it, once no live rental uses it. `Orphan` leaves it saved. An adopted key is never deleted. |
+| `deletionPolicy` | `Delete` \| `Orphan` | What deleting the object does. `Delete` (default) deletes the key from the account if the operator saved it, once no live rental uses it. `Orphan` leaves it saved. An adopted key, or one renamed since the operator saved it, is never deleted. |
 
 | Status field | Description |
 |---|---|
@@ -129,7 +129,7 @@ me     812   True    Saved    5s
 > [!WARNING]
 > Saving a key makes it the account's newest, and the API authorizes the newest key on every rental created without naming keys. That includes GPURentals without `sshKeyRefs` and rentals teammates create in the dashboard. Name keys in `sshKeyRefs` rather than relying on the default.
 
-The key is saved under the name `<namespace>/<name>`, which the dashboard shows. If it is deleted outside the operator, the operator saves it again. Deleting the SSHKey waits while a live rental uses the key, with reason `KeyInUse`, until it is removed from those GPURentals' `sshKeyRefs`, detached in the dashboard, or the rentals end.
+The key is saved under the name `<namespace>/<name>`, which the dashboard shows. The operator deletes a key only while it has that name, so an SSHKey can never delete a key saved from another namespace or in the dashboard. If you rename a key in the dashboard, its SSHKey reports `Adopted` and leaves it on the account. If it is deleted outside the operator, the operator saves it again. Deleting the SSHKey waits while a live rental uses the key, with reason `KeyInUse`, until it is removed from those GPURentals' `sshKeyRefs`, detached in the dashboard, or the rentals end.
 
 ## Status and conditions
 

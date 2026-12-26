@@ -29,6 +29,12 @@ package controller
 //     create-pending, before status is written.
 //  3. A key found while create-pending is present was saved by this object,
 //     whatever the outcome of its request looked like.
+//
+// Anyone who can edit an SSHKey can write those annotations, and several
+// namespaces can share an account, so the annotations alone never make a key
+// this object's. The account has to agree: the operator saves every key under
+// its SSHKey's "<namespace>/<name>", which an SSHKey in another namespace never
+// has.
 
 import (
 	"context"
@@ -169,22 +175,21 @@ func (r *SSHKeyReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 	}
 	r.setSynced(&key, metav1.ConditionTrue, hypv1alpha1.ReasonReconcileSuccess, "Last reconcile reached the Hyperbolic API")
 	if saved != nil {
-		return r.observe(ctx, &key, saved.ID)
+		return r.observe(ctx, &key, saved)
 	}
 	return r.save(ctx, &key, hc)
 }
 
-// observe records the account's copy of the key, saved under id. It is
-// this object's to delete if this object saved it: the id is recorded on
-// the object, or a save was sent whose outcome was not recorded.
-func (r *SSHKeyReconciler) observe(ctx context.Context, key *hypv1alpha1.SSHKey, id int) (ctrl.Result, error) {
-	_, pending := createPendingSince(key)
-	owned := pending || key.Annotations[hypv1alpha1.AnnotationSSHKeyID] == strconv.Itoa(id)
+// observe records saved, the account's copy of the key, and whether it is
+// this object's to delete.
+func (r *SSHKeyReconciler) observe(ctx context.Context, key *hypv1alpha1.SSHKey, saved *hyperbolic.SSHKeyWithLiveRentalCount) (ctrl.Result, error) {
+	id := saved.ID
+	owned := savedByObject(key, saved)
 	if owned {
 		if err := r.recordKeyID(ctx, key, id); err != nil {
 			return ctrl.Result{}, err
 		}
-	} else if err := patchAnnotations(ctx, r.Client, key, nil, hypv1alpha1.AnnotationSSHKeyID); err != nil {
+	} else if err := patchAnnotations(ctx, r.Client, key, nil, hypv1alpha1.AnnotationSSHKeyID, hypv1alpha1.AnnotationCreatePending); err != nil {
 		return ctrl.Result{}, err
 	}
 	key.Status.ID = int64(id)
@@ -285,13 +290,13 @@ func (r *SSHKeyReconciler) reconcileDelete(ctx context.Context, key *hypv1alpha1
 	if !controllerutil.ContainsFinalizer(key, hypv1alpha1.FinalizerSSHKey) {
 		return ctrl.Result{}, nil
 	}
-	id, owned := savedKeyID(key)
+	id, recorded := savedKeyID(key)
 	since, pending := createPendingSince(key)
-	if !owned && !pending {
+	if !recorded && !pending {
 		return r.removeFinalizer(ctx, key)
 	}
 	if key.Spec.DeletionPolicy == hypv1alpha1.DeletionPolicyOrphan {
-		if owned {
+		if recorded {
 			r.Recorder.Eventf(key, nil, corev1.EventTypeNormal, eventKeyOrphaned, actionOrphanKey,
 				"SSH key %d was left on the account (deletionPolicy: Orphan); delete it in the Hyperbolic dashboard when you are done with it", id)
 		}
@@ -313,23 +318,32 @@ func (r *SSHKeyReconciler) reconcileDelete(ctx context.Context, key *hypv1alpha1
 		return r.finish(ctx, key, apiRetry)
 	}
 
-	if !owned {
-		// A save was sent and its outcome is unknown: look the key up.
-		saved, err := account.SavedSSHKey(ctx, hc, key.Spec.PublicKey)
-		if err != nil {
-			r.setSynced(key, metav1.ConditionFalse, hypv1alpha1.ReasonAPIError, "list SSH keys: "+err.Error())
-			return r.finish(ctx, key, apiRetry)
-		}
-		if saved == nil {
+	// Look the key up rather than trust the recorded id: only the account's
+	// copy of this object's own key may be deleted, and only if this object
+	// saved it.
+	saved, err := account.SavedSSHKey(ctx, hc, key.Spec.PublicKey)
+	if err != nil {
+		r.setSynced(key, metav1.ConditionFalse, hypv1alpha1.ReasonAPIError, "list SSH keys: "+err.Error())
+		return r.finish(ctx, key, apiRetry)
+	}
+	if saved == nil {
+		if pending {
+			// A save was sent and its outcome is unknown: it may still land.
 			if wait := since.Add(createRequestTimeout + createSettleGrace).Sub(r.Clock.Now()); wait > 0 {
 				return r.finish(ctx, key, wait)
 			}
-			return r.removeFinalizer(ctx, key) // nothing was saved
 		}
-		id = saved.ID
+		return r.removeFinalizer(ctx, key) // nothing was saved, or it is already gone
+	}
+	id = saved.ID
+	if !savedByObject(key, saved) {
+		r.Recorder.Eventf(key, nil, corev1.EventTypeNormal, eventKeyOrphaned, actionOrphanKey,
+			"SSH key %d was left on the account: it is not saved under the name %q, so this SSHKey did not save it, or it was renamed since. "+
+				"Delete it in the Hyperbolic dashboard if nobody needs it", id, sshKeyName(key))
+		return r.removeFinalizer(ctx, key)
 	}
 
-	err := account.DeleteSSHKey(ctx, hc, id)
+	err = account.DeleteSSHKey(ctx, hc, id)
 	switch {
 	case account.IsSSHKeyInUse(err):
 		r.setSynced(key, metav1.ConditionTrue, hypv1alpha1.ReasonReconcileSuccess, "Last reconcile reached the Hyperbolic API")
@@ -345,7 +359,19 @@ func (r *SSHKeyReconciler) reconcileDelete(ctx context.Context, key *hypv1alpha1
 	return r.removeFinalizer(ctx, key)
 }
 
-// savedKeyID returns the id of the key this object saved, if it saved one.
+// savedByObject reports whether this object saved the account's copy of its
+// key: the object recorded the id, or sent a save whose outcome was not
+// recorded, and the copy carries the name this object saves its key under.
+// Unlike the annotations, the name cannot be written by someone who can only
+// edit SSHKeys: the operator always saves a key under its own object's name.
+func savedByObject(key *hypv1alpha1.SSHKey, saved *hyperbolic.SSHKeyWithLiveRentalCount) bool {
+	id, recorded := savedKeyID(key)
+	_, pending := createPendingSince(key)
+	name, err := saved.Name.Get()
+	return (pending || recorded && id == saved.ID) && err == nil && name == sshKeyName(key)
+}
+
+// savedKeyID returns the id recorded for the key this object saved, if any.
 func savedKeyID(key *hypv1alpha1.SSHKey) (int, bool) {
 	id, err := strconv.Atoi(key.Annotations[hypv1alpha1.AnnotationSSHKeyID])
 	return id, err == nil
