@@ -56,6 +56,9 @@ func TestEndpointPolicyCheck(t *testing.T) {
 		{"a host that starts with localhost", "https://localhost.example.com", false, false},
 		{"the unspecified address", "https://0.0.0.0", false, false},
 		{"a private address", "https://10.0.0.1", false, false},
+		{"a host that is not ASCII, but is an allowed one in lower case", "https://api.hyperbol\u0130c.ai", false, false},
+		{"the same host, escaped", "https://api.hyperbol%C4%B0c.ai", false, false},
+		{"an allowed host with a trailing dot", "https://api.hyperbolic.ai.", false, false},
 		{"no host", "https://", false, false},
 		{"not a URL", "https://[", false, false},
 	} {
@@ -72,12 +75,12 @@ func TestEndpointPolicyCheck(t *testing.T) {
 }
 
 func TestNewEndpointPolicyRejectsWhatIsNotAHost(t *testing.T) {
-	for _, hosts := range []string{"https://example.com", "example.com/path", "*.example.com", "user@example.com", "example.com?x", "example.com#x", "example.com:port", ":8443", "two words"} {
+	for _, hosts := range []string{"https://example.com", "example.com/path", "*.example.com", "user@example.com", "example.com?x", "example.com#x", "example.com:port", ":8443", "two words", "b\u00fccher.example"} {
 		if _, err := NewEndpointPolicy(hosts); err == nil {
 			t.Errorf("NewEndpointPolicy(%q) was accepted", hosts)
 		}
 	}
-	for _, hosts := range []string{"", " , ", "example.com", "10.0.0.1:8443", "[2001:db8::1]:8443"} {
+	for _, hosts := range []string{"", " , ", "example.com", "xn--bcher-kva.example", "10.0.0.1:8443", "[2001:db8::1]:8443"} {
 		if _, err := NewEndpointPolicy(hosts); err != nil {
 			t.Errorf("NewEndpointPolicy(%q): %v", hosts, err)
 		}

@@ -60,7 +60,7 @@ helm upgrade --install rental-operator ./charts/rental-operator \
   --set 'allowedEndpointHosts={hyperbolic-gateway.example.com}'
 ```
 
-Each entry is one exact host, with a port if it is not 443. Wildcards are not supported. With the kustomize manifests, add `--allowed-endpoint-hosts=<host>,<host>` to the manager's arguments. Anyone who can edit a ProviderConfig can have the key in the Secret it names sent to these hosts, so list only hosts you trust with it.
+Each entry is one exact host, with a port if it is not 443. Wildcards are not supported, and a name that is not ASCII has to be written in its `xn--` form, here and in `spec.endpoint`. With the kustomize manifests, add `--allowed-endpoint-hosts=<host>,<host>` to the manager's arguments. Anyone who can edit a ProviderConfig can have the key in the Secret it names sent to these hosts, so list only hosts you trust with it.
 
 A config that names any other host reports `EndpointNotAllowed`, and so does everything that uses it. Its rentals keep running and billing, but the operator cannot poll or terminate them until the host is allowed, so allow it **before** you upgrade from a version without this setting (0.1.1 and earlier). This lists the endpoints in use:
 

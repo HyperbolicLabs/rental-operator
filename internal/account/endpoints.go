@@ -23,6 +23,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"unicode"
 )
 
 // defaultEndpointHosts are the hosts that serve Hyperbolic's API: production,
@@ -70,15 +71,17 @@ func (p EndpointPolicy) Check(endpoint string) error {
 	if err != nil {
 		return fmt.Errorf("%w: invalid URL: %w", ErrEndpointNotAllowed, err)
 	}
-	if isLoopback(u.Hostname()) || p.extra[hostPort(u)] {
-		return nil
-	}
-	for _, h := range defaultEndpointHosts {
-		if hostPort(u) == net.JoinHostPort(h, "443") {
+	if isASCII(u.Hostname()) {
+		if isLoopback(u.Hostname()) || p.extra[hostPort(u)] {
 			return nil
 		}
+		for _, h := range defaultEndpointHosts {
+			if hostPort(u) == net.JoinHostPort(h, "443") {
+				return nil
+			}
+		}
 	}
-	return fmt.Errorf("%w: the operator does not send API keys to %q. If this host should receive them, "+
+	return fmt.Errorf("%w: the operator does not send API keys to %+q. If this host should receive them, "+
 		"whoever installs the operator can allow it with the chart's allowedEndpointHosts value "+
 		"or the --allowed-endpoint-hosts flag", ErrEndpointNotAllowed, u.Host)
 }
@@ -90,6 +93,14 @@ func hostPort(u *url.URL) string {
 		port = "443"
 	}
 	return net.JoinHostPort(strings.ToLower(u.Hostname()), port)
+}
+
+// isASCII reports whether host is written in ASCII, as every allowed host is.
+// The HTTP client converts any other name to its ASCII form (xn--...) by rules
+// that differ from strings.ToLower, so comparing it as written would not say
+// which host it reaches.
+func isASCII(host string) bool {
+	return !strings.ContainsFunc(host, func(r rune) bool { return r > unicode.MaxASCII })
 }
 
 func isLoopback(host string) bool {
