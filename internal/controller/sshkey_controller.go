@@ -33,8 +33,9 @@ package controller
 // Anyone who can edit an SSHKey can write those annotations, and several
 // namespaces can share an account, so the annotations alone never make a key
 // this object's. The account has to agree: the operator saves every key under
-// its SSHKey's "<namespace>/<name>", which an SSHKey in another namespace never
-// has.
+// its SSHKey's "<namespace>/<name>", which an SSHKey in another namespace of
+// the cluster never has. Other clusters on the same account can have the same
+// name: the name does not say which cluster saved the key.
 
 import (
 	"context"

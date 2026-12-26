@@ -129,7 +129,7 @@ me     812   True    Saved    5s
 > [!WARNING]
 > Saving a key makes it the account's newest, and the API authorizes the newest key on every rental created without naming keys. That includes GPURentals without `sshKeyRefs` and rentals teammates create in the dashboard. Name keys in `sshKeyRefs` rather than relying on the default.
 
-The key is saved under the name `<namespace>/<name>`, which the dashboard shows. The operator deletes a key only while it has that name, so an SSHKey can never delete a key saved from another namespace or in the dashboard. If you rename a key in the dashboard, its SSHKey reports `Adopted` and leaves it on the account. If it is deleted outside the operator, the operator saves it again. Deleting the SSHKey waits while a live rental uses the key, with reason `KeyInUse`, until it is removed from those GPURentals' `sshKeyRefs`, detached in the dashboard, or the rentals end.
+The key is saved under the name `<namespace>/<name>`, which the dashboard shows. The operator deletes a key only while it has that name, so an SSHKey never deletes a key saved from another namespace of the cluster, or under another name. The name does not say which cluster saved the key, so clusters that share an account should use different namespace or SSHKey names. If you rename a key in the dashboard, its SSHKey reports `Adopted` and leaves it on the account. If it is deleted outside the operator, the operator saves it again. Deleting the SSHKey waits while a live rental uses the key, with reason `KeyInUse`, until it is removed from those GPURentals' `sshKeyRefs`, detached in the dashboard, or the rentals end.
 
 ## Status and conditions
 
