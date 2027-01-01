@@ -54,7 +54,7 @@ _Appears in:_
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
 | `credentials` _[Credentials](#credentials)_ | Credentials says where the Hyperbolic API key comes from. |  |  |
-| `endpoint` _string_ | Endpoint is the Hyperbolic API base URL. Defaults to<br />https://api.hyperbolic.ai. It must use https. Plain http is accepted<br />only for loopback test servers, so an API key never crosses a network<br />unencrypted. | https://api.hyperbolic.ai | MaxLength: 2048 <br />Optional: \{\} <br /> |
+| `endpoint` _string_ | Endpoint is the Hyperbolic API base URL. Defaults to<br />https://api.hyperbolic.ai. It must use https. Plain http is accepted<br />only for loopback test servers, so an API key never crosses a network<br />unencrypted. The operator sends the key only to Hyperbolic's own API and<br />to hosts its --allowed-endpoint-hosts flag names. With any other host the<br />config reports EndpointNotAllowed. | https://api.hyperbolic.ai | MaxLength: 2048 <br />Optional: \{\} <br /> |
 | `allowedNamespaces` _[LabelSelector](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#labelselector-v1-meta)_ | AllowedNamespaces selects, by namespace labels, the namespaces whose<br />GPURentals and GPUAvailabilities may use this config. Omit it to allow<br />every namespace. Select namespaces by name with the<br />kubernetes.io/metadata.name label. |  | Optional: \{\} <br /> |
 
 
@@ -356,7 +356,7 @@ _Appears in:_
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
 | `credentials` _[Credentials](#credentials)_ | Credentials says where the Hyperbolic API key comes from. |  |  |
-| `endpoint` _string_ | Endpoint is the Hyperbolic API base URL. Defaults to<br />https://api.hyperbolic.ai. It must use https. Plain http is accepted<br />only for loopback test servers, so an API key never crosses a network<br />unencrypted. | https://api.hyperbolic.ai | MaxLength: 2048 <br />Optional: \{\} <br /> |
+| `endpoint` _string_ | Endpoint is the Hyperbolic API base URL. Defaults to<br />https://api.hyperbolic.ai. It must use https. Plain http is accepted<br />only for loopback test servers, so an API key never crosses a network<br />unencrypted. The operator sends the key only to Hyperbolic's own API and<br />to hosts its --allowed-endpoint-hosts flag names. With any other host the<br />config reports EndpointNotAllowed. | https://api.hyperbolic.ai | MaxLength: 2048 <br />Optional: \{\} <br /> |
 
 
 #### ProviderConfigStatus

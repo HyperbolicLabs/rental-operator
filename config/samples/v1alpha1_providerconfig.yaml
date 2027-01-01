@@ -16,4 +16,5 @@ spec:
       name: hyperbolic-key
       key: api-key
   # endpoint defaults to https://api.hyperbolic.ai
+  # Another host has to be allowed when the operator is installed (docs/install.md).
   # endpoint: https://api.hyperbolic.ai

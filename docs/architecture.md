@@ -174,5 +174,6 @@ A list that was in flight while a rental was created or terminated is discarded,
 
 - The operator caches only Secrets labeled `compute.hyperbolic.ai/credentials=true`. Kubernetes RBAC cannot grant access by label, so in the default cluster-wide install its role can still read any Secret. The [namespaced install](install.md#namespaced-install) removes that access.
 - A ClusterProviderConfig reads its Secret from the operator's own namespace, as cert-manager's ClusterIssuer does, so creating one never grants access to Secrets elsewhere.
-- The key is sent only to the configured endpoint, over HTTPS (plain HTTP is accepted only for loopback test servers). It is never logged or written to status.
+- The key is sent over HTTPS, and only to Hyperbolic's own API or to a host in the operator's `--allowed-endpoint-hosts` (plain HTTP is accepted only for loopback test servers). A config with any other `spec.endpoint` reports `EndpointNotAllowed` and nothing is sent. Without that check, permission to edit a ProviderConfig would amount to permission to read its Secret. Redirects to another host are not followed.
+- The key is never logged or written to status.
 - Every request carries `User-Agent: rental-operator/<version> hyperbolic-go/<version>`. There is no other telemetry.

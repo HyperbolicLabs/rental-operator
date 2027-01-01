@@ -41,7 +41,7 @@ import (
 
 // testClientFactory builds API clients the way the manager does, recording
 // their requests in testMetrics.
-var testClientFactory = account.NewClientFactory("rental-operator/test", testMetrics.Transport(nil))
+var testClientFactory = account.NewClientFactory("rental-operator/test", testMetrics.Transport(nil), account.EndpointPolicy{})
 
 // fakeAccount is a namespace wired to an in-memory Hyperbolic API: a Secret
 // holding the fake's API key and a ProviderConfig pointing at the fake.

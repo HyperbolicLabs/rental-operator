@@ -35,9 +35,16 @@ type ClientFactory func(endpoint, apiKey string) (*hyperbolic.Client, error)
 // own: reconcilers requeue on errors, so a reconcile never blocks on backoff.
 // They share one HTTP client over transport (nil: http.DefaultTransport)
 // that gives up after RequestTimeout.
-func NewClientFactory(userAgent string, transport http.RoundTripper) ClientFactory {
-	httpClient := &http.Client{Timeout: RequestTimeout, Transport: transport}
+//
+// Every API key leaves the operator through a client built here, so this is
+// where endpoints enforces which hosts may receive one. Validating the CRD
+// would miss objects created before the rule.
+func NewClientFactory(userAgent string, transport http.RoundTripper, endpoints EndpointPolicy) ClientFactory {
+	httpClient := &http.Client{Timeout: RequestTimeout, Transport: transport, CheckRedirect: sameOriginRedirects}
 	return func(endpoint, apiKey string) (*hyperbolic.Client, error) {
+		if err := endpoints.Check(endpoint); err != nil {
+			return nil, err
+		}
 		return hyperbolic.NewClient(apiKey,
 			hyperbolic.WithBaseURL(endpoint),
 			hyperbolic.WithUserAgent(userAgent),

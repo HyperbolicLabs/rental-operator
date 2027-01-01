@@ -113,6 +113,10 @@ const (
 	// ReasonCredentialError means the API key could not be read: the
 	// ProviderConfig or its Secret is missing, or the Secret has no such key.
 	ReasonCredentialError = "CredentialError"
+	// ReasonEndpointNotAllowed means the config's endpoint is not a host the
+	// operator sends API keys to. Nothing was sent. The operator's
+	// --allowed-endpoint-hosts flag allows more hosts.
+	ReasonEndpointNotAllowed = "EndpointNotAllowed"
 )
 
 // Finalizers, labels and annotations owned by the operator.

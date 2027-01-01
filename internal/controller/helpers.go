@@ -67,12 +67,16 @@ func patchAnnotations(ctx context.Context, c client.Client, obj client.Object, s
 }
 
 // credentialErrorReason is the reason to report when a resource's
-// credentials cannot be resolved.
+// credentials cannot be resolved or used.
 func credentialErrorReason(err error) string {
-	if errors.Is(err, account.ErrNamespaceNotAllowed) {
+	switch {
+	case errors.Is(err, account.ErrNamespaceNotAllowed):
 		return hypv1alpha1.ReasonNamespaceNotAllowed
+	case errors.Is(err, account.ErrEndpointNotAllowed):
+		return hypv1alpha1.ReasonEndpointNotAllowed
+	default:
+		return hypv1alpha1.ReasonCredentialError
 	}
-	return hypv1alpha1.ReasonCredentialError
 }
 
 // configKey identifies the config that a resource in namespace refers to,

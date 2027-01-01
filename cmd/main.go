@@ -71,6 +71,7 @@ func main() {
 	var catalogRefresh time.Duration
 	var watchNamespaces string
 	var clusterResourceNamespace string
+	var allowedEndpointHosts string
 	var tlsOpts []func(*tls.Config)
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "0", "The address the metrics endpoint binds to. "+
 		"Use :8443 for HTTPS or :8080 for HTTP, or leave as 0 to disable the metrics service.")
@@ -93,6 +94,9 @@ func main() {
 		"Comma-separated namespaces to watch. Empty watches every namespace, which needs cluster-wide RBAC.")
 	flag.StringVar(&clusterResourceNamespace, "cluster-resource-namespace", os.Getenv("POD_NAMESPACE"),
 		"Namespace where ClusterProviderConfig Secrets live. Defaults to the operator's own namespace (POD_NAMESPACE).")
+	flag.StringVar(&allowedEndpointHosts, "allowed-endpoint-hosts", "",
+		"Comma-separated hosts, each with an optional port, that a ProviderConfig's or ClusterProviderConfig's endpoint "+
+			"may name besides Hyperbolic's own API and loopback addresses. They receive the API key.")
 	flag.DurationVar(&catalogRefresh, "catalog-refresh-interval", 5*time.Minute,
 		"How often to refresh the shared GPU marketplace catalogue that GPUAvailability reads.")
 	opts := zap.Options{
@@ -175,6 +179,12 @@ func main() {
 		setupLog.Info("watching only these namespaces", "namespaces", namespaces)
 	}
 
+	endpoints, err := account.NewEndpointPolicy(allowedEndpointHosts)
+	if err != nil {
+		setupLog.Error(err, "invalid --allowed-endpoint-hosts")
+		os.Exit(1)
+	}
+
 	mgr, err := ctrl.NewManager(ctrl.GetConfigOrDie(), ctrl.Options{
 		Scheme:                 scheme,
 		Cache:                  scope.CacheOptions(namespaces, clusterResourceNamespace),
@@ -214,7 +224,7 @@ func main() {
 	// Every API request names the operator and SDK versions in its
 	// User-Agent, so adoption can be measured server-side without client
 	// telemetry, and goes through operatorMetrics' transport.
-	newClient := account.NewClientFactory("rental-operator/"+version.Version, operatorMetrics.Transport(nil))
+	newClient := account.NewClientFactory("rental-operator/"+version.Version, operatorMetrics.Transport(nil), endpoints)
 	// The last API key of each config, so rentals can still be terminated,
 	// and saved SSH keys deleted, after their Secret is gone.
 	credentials := account.NewCredentialsMemory()

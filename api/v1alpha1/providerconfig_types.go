@@ -28,7 +28,9 @@ type ProviderConfigSpec struct {
 	// Endpoint is the Hyperbolic API base URL. Defaults to
 	// https://api.hyperbolic.ai. It must use https. Plain http is accepted
 	// only for loopback test servers, so an API key never crosses a network
-	// unencrypted.
+	// unencrypted. The operator sends the key only to Hyperbolic's own API and
+	// to hosts its --allowed-endpoint-hosts flag names. With any other host the
+	// config reports EndpointNotAllowed.
 	// +kubebuilder:default=`https://api.hyperbolic.ai`
 	// +kubebuilder:validation:MaxLength=2048
 	// +kubebuilder:validation:XValidation:rule="isURL(self) && (url(self).getScheme() == 'https' || (url(self).getScheme() == 'http' && url(self).getHostname() in ['localhost', '127.0.0.1', '::1']))",message="endpoint must be an https URL. Plain http is allowed only for localhost, 127.0.0.1 or ::1"
