@@ -150,7 +150,8 @@ const (
 	AnnotationCreatePending = "compute.hyperbolic.ai/create-pending"
 
 	// AnnotationSSHKeyID records the id of a key the operator saved, as soon
-	// as the save succeeds. Only an SSHKey that saved its key carries it, and
-	// only that key is deleted with the SSHKey.
+	// as the save succeeds. The key is deleted with the SSHKey only if the
+	// account also has it under the name the operator saved it with, so
+	// writing this annotation by hand never makes a key the SSHKey's.
 	AnnotationSSHKeyID = "compute.hyperbolic.ai/ssh-key-id"
 )

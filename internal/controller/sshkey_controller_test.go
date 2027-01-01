@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	hyperbolic "github.com/HyperbolicLabs/hyperbolic-go"
 	"github.com/HyperbolicLabs/hyperbolic-go/hyperbolictest"
@@ -28,6 +29,8 @@ import (
 	. "github.com/onsi/gomega"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/tools/events"
+	clocktesting "k8s.io/utils/clock/testing"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	hypv1alpha1 "github.com/HyperbolicLabs/rental-operator/api/v1alpha1"
@@ -97,6 +100,65 @@ var _ = Describe("SSHKey", func() {
 		reconcileOnce(ctx, r, name)
 		Expect(apierrors.IsNotFound(k8sClient.Get(ctx, name, key))).To(BeTrue())
 		Expect(aliceOnAccount()).To(BeTrue())
+	})
+
+	DescribeTable("never deletes a key it did not save, whatever the annotations say",
+		func(publicKey string, annotate func(savedID int) map[string]string, reconcileAfter bool) {
+			// Alice's key was saved by an SSHKey in another namespace.
+			saved := acct.api.AddSSHKey(testPublicKey("alice"), "other-namespace/alice")
+			key := acct.sshKey("alice", publicKey)
+			Expect(k8sClient.Create(ctx, key)).To(Succeed())
+			name := client.ObjectKeyFromObject(key)
+			reconcileOnce(ctx, r, name) // finalizer
+			key = get(name)
+			key.Annotations = annotate(saved.ID)
+			Expect(k8sClient.Update(ctx, key)).To(Succeed())
+			if reconcileAfter {
+				reconcileOnce(ctx, r, name)
+				key = get(name)
+				Expect(conditionOf(key.Status.Conditions, hypv1alpha1.ConditionReady).Reason).To(Equal(hypv1alpha1.ReasonAdopted))
+				Expect(key.Annotations).NotTo(HaveKey(hypv1alpha1.AnnotationSSHKeyID))
+				Expect(key.Annotations).NotTo(HaveKey(hypv1alpha1.AnnotationCreatePending))
+				key.Annotations = annotate(saved.ID)
+				Expect(k8sClient.Update(ctx, key)).To(Succeed())
+			}
+
+			Expect(k8sClient.Delete(ctx, get(name))).To(Succeed())
+			r.Clock = clocktesting.NewFakePassiveClock(time.Now().Add(createRequestTimeout + createSettleGrace + time.Second))
+			reconcileOnce(ctx, r, name)
+			Expect(apierrors.IsNotFound(k8sClient.Get(ctx, name, &hypv1alpha1.SSHKey{}))).To(BeTrue())
+			Expect(aliceOnAccount()).To(BeTrue())
+			Expect(acct.api.Requests(http.MethodPost, hyperbolictest.PathSSHKeyDelete)).To(BeZero())
+		},
+		Entry("the key's id is recorded", "alice", recordedID, true),
+		Entry("the key's id is recorded just before deletion", "alice", recordedID, false),
+		Entry("a save is marked pending", "alice", pendingSave, true),
+		Entry("a save is marked pending just before deletion", "alice", pendingSave, false),
+		Entry("the id of another key is recorded", "bob", recordedID, false),
+	)
+
+	It("leaves a key it saved on the account once it is renamed, and says so", func() {
+		name, id := acct.saveSSHKey(ctx, r, acct.sshKey("alice", "alice"))
+		_, err := acct.api.Client(GinkgoTB()).SSHKeys.Update(ctx, hyperbolic.UpdateSSHKeyParams{ID: int(id), Name: "alice's laptop"})
+		Expect(err).NotTo(HaveOccurred())
+		rec := events.NewFakeRecorder(10)
+		r.Recorder = rec
+
+		Expect(k8sClient.Delete(ctx, get(name))).To(Succeed())
+		reconcileOnce(ctx, r, name)
+		Expect(apierrors.IsNotFound(k8sClient.Get(ctx, name, &hypv1alpha1.SSHKey{}))).To(BeTrue())
+		Expect(aliceOnAccount()).To(BeTrue())
+		Expect(rec.Events).To(Receive(ContainSubstring("was left on the account")))
+	})
+
+	It("lets go of a key that was already deleted outside the operator", func() {
+		name, id := acct.saveSSHKey(ctx, r, acct.sshKey("alice", "alice"))
+		_, err := acct.api.Client(GinkgoTB()).SSHKeys.Delete(ctx, hyperbolic.DeleteSSHKeyParams{ID: int(id)})
+		Expect(err).NotTo(HaveOccurred())
+
+		Expect(k8sClient.Delete(ctx, get(name))).To(Succeed())
+		reconcileOnce(ctx, r, name)
+		Expect(apierrors.IsNotFound(k8sClient.Get(ctx, name, &hypv1alpha1.SSHKey{}))).To(BeTrue())
 	})
 
 	It("leaves the key saved with deletionPolicy Orphan", func() {
@@ -255,6 +317,16 @@ var _ = Describe("SSHKey", func() {
 		Expect(err.Error()).To(ContainSubstring("providerConfigRef is immutable"))
 	})
 })
+
+// recordedID and pendingSave are the annotations the operator writes when it
+// saved a key, and while it is saving one.
+func recordedID(id int) map[string]string {
+	return map[string]string{hypv1alpha1.AnnotationSSHKeyID: strconv.Itoa(id)}
+}
+
+func pendingSave(int) map[string]string {
+	return map[string]string{hypv1alpha1.AnnotationCreatePending: time.Now().UTC().Format(time.RFC3339)}
+}
 
 var _ = DescribeTable("sshKeyName",
 	func(namespace, name, want string) {
