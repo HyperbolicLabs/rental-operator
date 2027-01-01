@@ -61,7 +61,8 @@ func rentalByID(rentals []hyperbolic.RentalWithStatus, id string) *hyperbolic.Re
 
 // rentalID is the id of the object's rental: from status, or from the
 // annotation written before status when a status write was lost. Empty means
-// no rental was recorded.
+// no rental was recorded. An id from the annotation is only a claim: see
+// findUnrecorded before acting on it.
 func (r *GPURentalReconciler) rentalID(gr *hypv1alpha1.GPURental) string {
 	if gr.Status.RentalID != "" {
 		return gr.Status.RentalID

@@ -8,6 +8,7 @@ Recipes for day-to-day use. Field details are in [Custom resources](resources.md
 - [Cap the hourly price](#cap-the-hourly-price)
 - [Terminate but keep the object as a record](#terminate-but-keep-the-object-as-a-record)
 - [Delete the object but keep the rental running](#delete-the-object-but-keep-the-rental-running)
+- [Hand a running rental to a GPURental](#hand-a-running-rental-to-a-gpurental)
 - [Reboot all nodes](#reboot-all-nodes)
 - [Name it in the dashboard](#name-it-in-the-dashboard)
 - [Authorize SSH keys](#authorize-ssh-keys)
@@ -75,6 +76,17 @@ spec:
 
 Without it, a GPURental whose credentials can't be read stays in `Terminating` with a `TerminationBlocked` event that explains how to proceed: restore the Secret, or set `deletionPolicy: Orphan` and terminate the rental in the dashboard. If the Secret disappears while the operator is running (as in `kubectl delete namespace`), the operator still terminates with the last key it read for that ProviderConfig.
 
+## Hand a running rental to a GPURental
+
+A GPURental never takes over a rental it did not create, even one with the same name. To manage an existing rental with a GPURental, for example one you left running with `deletionPolicy: Orphan` or whose object you restored from a backup, create a GPURental with the rental's `gpuType`, `gpuCount` and name (`displayName`). It stays `Blocked` with `RentalNotAdopted` and rents nothing. Then set the rental's id, from the dashboard, on its status:
+
+```console
+kubectl patch gpurental train-run-42 --subresource=status --type merge \
+  -p '{"status":{"rentalId":"<rental id>"}}'
+```
+
+The operator picks it up within 5 minutes. From then on the rental is the GPURental's: deleting the object terminates it. This needs permission to patch `gpurentals/status`, which the bundled editor and admin roles do not include. Give it only to people who may take over any rental on the account, and check that no other GPURental has the same `status.rentalId`.
+
 ## Reboot all nodes
 
 Increase `spec.rebootGeneration`:
@@ -91,7 +103,7 @@ spec:
   displayName: team-a-sweep-42
 ```
 
-The operator uses this label to find its rental if a create's outcome is unknown, so keep it unique within the account. The default, `<metadata.name>-<6 characters of the UID>`, always is.
+The operator uses this label to find its rental if a create's outcome is unknown, so keep it unique within the account. While another active rental has the same name, GPU type and count, the GPURental rents nothing and stays `Blocked` with `RentalNotAdopted`. The default, `<metadata.name>-<6 characters of the UID>`, is always unique.
 
 ## Authorize SSH keys
 

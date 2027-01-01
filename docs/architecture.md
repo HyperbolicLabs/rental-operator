@@ -92,32 +92,35 @@ sequenceDiagram
 
   C->>H: Read catalog (cached) and balance
   Note over C: Preflight: stock, price cap,<br/>balance. Fail = Blocked.
-  C->>K: Annotate create-pending with the time
+  C->>K: Record create-pending with the time, on status and as an annotation
   Note over C,K: If this write fails, nothing is sent.
   C->>H: Create rental, labeled with the object's name and UID
   alt Created
     H-->>C: Rental id
-    C->>K: Annotate rental-id, clear create-pending
-    C->>K: Status: Provisioning
+    C->>K: Annotate rental-id
+    C->>K: Status: Provisioning, rentalId, clear create-pending
   else Definite failure, nothing created
     H-->>C: 4xx error
     C->>K: Clear create-pending, Blocked with the reason
   else Timeout or 5xx: outcome unknown
     H--xC: No usable answer
     C->>H: Next reconcile: find rentals by label
-    alt Exactly one
-      C->>K: Adopt it: annotate rental-id
+    alt Exactly one that this object created
+      C->>K: Record it: rental-id
     else None, a minute after the create
       C->>H: Create again
     else Several
       C->>K: Ready=Unknown, CreateOutcomeUnknown.<br/>Create nothing until a person decides.
+    else One that this object cannot be shown to have created
+      C->>K: Blocked, RentalNotAdopted.<br/>Create nothing until a person decides.
     end
   end
 ```
 
 - The rental id is written to an annotation before status, because an annotation survives a failed status write. If even that write fails, the next reconcile finds the rental by its label.
 - The label is `<metadata.name>-<6 characters of the UID>`, or `spec.displayName`. The UID part keeps it unique when objects reuse a name.
-- A rental is adopted only if its GPU type, count and region match the spec, so a stranger's rental with the same dashboard name is never taken over.
+- A rental is taken as an object's own only if the object can be shown to have created it. Its label, GPU type, count and region must match the spec, no other GPURental may have it on its status, and one of these must hold: status shows the object sent a create shortly before the rental appeared (the `CreatePending` condition), or the label is the generated one, which carries the object's UID. An annotation or a `displayName` alone never counts, because anyone who can edit a GPURental can write them, and an account can be shared by several namespaces.
+- When a rental matches but that cannot be shown, the operator neither takes it over nor rents another, and reports `RentalNotAdopted`. It does not terminate such a rental either. Someone who may write the object's status can [hand the rental over](operations.md#hand-a-running-rental-to-a-gpurental).
 
 ## Deleting a rental: never leak
 

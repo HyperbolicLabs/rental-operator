@@ -101,6 +101,11 @@ const (
 	ConditionSynced = "Synced"
 	// ConditionAuthenticated indicates the API key authenticated successfully.
 	ConditionAuthenticated = "Authenticated"
+	// ConditionCreatePending is True on a GPURental from just before a create
+	// is sent until its outcome is recorded, and absent otherwise. It is how
+	// the operator knows after a crash or a timeout that a rental it finds may
+	// be this object's.
+	ConditionCreatePending = "CreatePending"
 )
 
 // Reasons shared by every kind.
@@ -136,7 +141,8 @@ const (
 
 	// AnnotationRentalID records the rental's id as soon as a create
 	// succeeds, before status is written, so the id survives a failed status
-	// update.
+	// update. Writing it by hand does not hand a rental to a GPURental: the
+	// operator checks that the object created it.
 	AnnotationRentalID = "compute.hyperbolic.ai/rental-id"
 
 	// AnnotationRebootedGeneration records the spec.rebootGeneration that was
